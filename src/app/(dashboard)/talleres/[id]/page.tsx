@@ -64,6 +64,7 @@ export default async function TallerPage({
     regalo_de: f.regalo_de ?? null,
     regalo_telefono: f.regalo_telefono ?? null,
     por_asignar: Boolean(f.por_asignar),
+    canal: f.canal ?? null,
     creado_en: f.creado_en,
     pagado: f.pagado,
     pendiente: f.pendiente,

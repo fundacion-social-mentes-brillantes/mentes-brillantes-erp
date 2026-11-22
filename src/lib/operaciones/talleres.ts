@@ -10,6 +10,7 @@ import {
   ESTADOS_TALLER,
   NOMBRE_CORTESIA_POR_ASIGNAR,
   ORIGENES_INSCRIPCION,
+  normalizarCanal,
   normalizarCortesia,
   normalizarCorreo,
   normalizarDocumento,
@@ -50,7 +51,7 @@ export * from "./talleres-reglas"
 // ------------------------------------------------------------- lecturas
 
 const COLUMNAS_INSCRIPCION =
-  "id, taller_id, nombre, documento, edad, kit, telefono, correo, respuestas, valor_acordado, estado, asistio, hora_llegada, origen, asistente_id, autorizo_datos_en, comprobante_ruta, comprobante_en, codigo_boleta, notas, creado_en, creado_por, actualizado_en, regalo, regalo_de, regalo_telefono, por_asignar"
+  "id, taller_id, nombre, documento, edad, kit, telefono, correo, respuestas, valor_acordado, estado, asistio, hora_llegada, origen, asistente_id, autorizo_datos_en, comprobante_ruta, comprobante_en, codigo_boleta, notas, creado_en, creado_por, actualizado_en, regalo, regalo_de, regalo_telefono, por_asignar, canal"
 const COLUMNAS_PAGO = "id, taller_inscripcion_id, monto, metodo_pago, fecha, estado, notas, creado_en"
 const COLUMNAS_GASTO = "id, concepto, monto, categoria, metodo_pago, fecha, estado, notas, taller_id"
 
@@ -398,6 +399,8 @@ export type DatosInscripcion = {
    * documento ni edad, con kit y el valor de adulto. Exige `regalo` de tipo "regalado" con el nombre de quien la da.
    */
   cortesiaPorAsignar?: boolean
+  /** Por cual enlace de la invitacion entro: "redes" o "fundacion". Otro valor se ignora. */
+  canal?: unknown
 }
 
 export async function inscribirEnTaller(supabase: DbClient, actor: ActorErp, datos: DatosInscripcion) {
@@ -504,6 +507,7 @@ export async function inscribirEnTaller(supabase: DbClient, actor: ActorErp, dat
         regalo_de: cortesia?.nombre ?? null,
         regalo_telefono: cortesia?.telefono ?? null,
         por_asignar: porAsignar,
+        canal: normalizarCanal(datos.canal),
         creado_por: UUID.test(actor.userId || "") ? actor.userId : null,
       },
     ])

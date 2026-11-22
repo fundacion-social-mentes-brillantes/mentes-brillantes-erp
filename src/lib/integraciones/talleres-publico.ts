@@ -117,6 +117,8 @@ export async function inscribirDesdeInvitacion(supabase: DbClient, slug: string,
     // cortesiaPorAsignar (la pagina lo manda como `cupoPorAsignar`; se aceptan los dos nombres)
     regalo: datos.regalo,
     cortesiaPorAsignar: datos.cortesiaPorAsignar === true || datos.cupoPorAsignar === true,
+    // por cual enlace entro: "redes" o "fundacion" (otro valor se ignora)
+    canal: datos.canal,
   })
 
   return {
@@ -131,7 +133,7 @@ export async function boletaPorCodigo(supabase: DbClient, codigo: string) {
   if (!CODIGO.test(codigo)) return null
   const { data: inscripcion } = await supabase
     .from("taller_inscripciones")
-    .select("id, taller_id, nombre, valor_acordado, estado, asistio, kit, comprobante_ruta, creado_en, regalo, por_asignar")
+    .select("id, taller_id, nombre, valor_acordado, estado, asistio, kit, comprobante_ruta, creado_en, regalo, por_asignar, canal")
     .eq("codigo_boleta", codigo)
     .maybeSingle()
   if (!inscripcion) return null
@@ -170,6 +172,8 @@ export async function boletaPorCodigo(supabase: DbClient, codigo: string) {
     // que la pagina no muestra una entrada valida.
     regalado: Boolean(inscripcion.regalo),
     porAsignar: Boolean(inscripcion.por_asignar),
+    // por cual enlace se inscribio: la pagina muestra los botones de pago solo a quien entro por redes
+    canal: inscripcion.canal ?? null,
   }
 }
 

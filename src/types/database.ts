@@ -1140,6 +1140,7 @@ export type Database = {
           asistente_id: string | null
           asistio: boolean
           autorizo_datos_en: string | null
+          canal: string | null
           codigo_boleta: string
           comprobante_en: string | null
           comprobante_ruta: string | null
@@ -1169,6 +1170,7 @@ export type Database = {
           asistente_id?: string | null
           asistio?: boolean
           autorizo_datos_en?: string | null
+          canal?: string | null
           codigo_boleta?: string
           comprobante_en?: string | null
           comprobante_ruta?: string | null
@@ -1198,6 +1200,7 @@ export type Database = {
           asistente_id?: string | null
           asistio?: boolean
           autorizo_datos_en?: string | null
+          canal?: string | null
           codigo_boleta?: string
           comprobante_en?: string | null
           comprobante_ruta?: string | null

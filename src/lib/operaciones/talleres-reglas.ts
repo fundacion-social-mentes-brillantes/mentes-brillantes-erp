@@ -33,6 +33,23 @@ export type PreguntaTaller = {
 export const ORIGENES_INSCRIPCION = ["manual", "invitacion", "puerta"] as const
 export type OrigenInscripcion = (typeof ORIGENES_INSCRIPCION)[number]
 
+/**
+ * Por cual enlace de la invitacion se inscribio (pedido del 22 nov 2026 para la Cena de la Gratitud): el de redes
+ * sociales (gente de afuera, paga de una vez) o el de la fundacion (el de siempre, se arregla por WhatsApp).
+ */
+export const CANALES_INSCRIPCION = ["redes", "fundacion"] as const
+export type CanalInscripcion = (typeof CANALES_INSCRIPCION)[number]
+
+/** El canal que manda la invitacion, o null si no viene o viene con otro valor (la inscripcion sigue normal). */
+export function normalizarCanal(valor: unknown): CanalInscripcion | null {
+  return CANALES_INSCRIPCION.find((c) => c === valor) ?? null
+}
+
+export const ETIQUETA_CANAL: Record<CanalInscripcion, string> = {
+  redes: "Redes sociales",
+  fundacion: "Enlace de la fundación",
+}
+
 export type Taller = Tables<"talleres">
 export type InscripcionTaller = Tables<"taller_inscripciones">
 

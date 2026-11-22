@@ -189,3 +189,34 @@ describe("la boleta y la puerta", () => {
     expect((await registrarLlegadaPorCodigo(base, CODIGO)).nombre).toBe("Lucía Gómez")
   })
 })
+
+describe("por cuál enlace se inscribió (redes o fundación)", () => {
+  it("se guarda el canal que manda la invitación, también en las cortesías; otro valor se ignora", async () => {
+    await inscribirDesdeInvitacion(base, "gratitud-2026", { ...ADULTO, canal: "redes" })
+    expect(ultima()).toMatchObject({ nombre: "Ana Gómez", canal: "redes" })
+    await inscribirDesdeInvitacion(base, "gratitud-2026", {
+      autorizoDatos: true,
+      cupoPorAsignar: true,
+      canal: "fundacion",
+      regalo: { tipo: "regalado", nombre: "Luz Marina Ríos" },
+    })
+    expect(ultima()).toMatchObject({ por_asignar: true, canal: "fundacion" })
+    await inscribirDesdeInvitacion(base, "gratitud-2026", { ...ADULTO, documento: "52999999", canal: "instagram" })
+    expect(ultima()).toMatchObject({ documento: "52999999", canal: null })
+  })
+
+  it("la boleta lo devuelve (null en las de antes) y el asistente lo ve", async () => {
+    base.tablas.egresos = []
+    base.tablas.medios_pago = []
+    base.tablas.taller_inscripciones.push(
+      { id: "i-r", taller_id: "t-1", nombre: "De redes", valor_acordado: 120000, estado: "inscrito", asistio: false, codigo_boleta: "a".repeat(32), creado_en: "2026-11-22T10:00:00Z", canal: "redes" },
+      { id: "i-v", taller_id: "t-1", nombre: "De antes", valor_acordado: 120000, estado: "inscrito", asistio: false, codigo_boleta: "b".repeat(32), creado_en: "2026-11-01T10:00:00Z" }
+    )
+    expect(await boletaPorCodigo(base, "a".repeat(32))).toMatchObject({ canal: "redes" })
+    expect(await boletaPorCodigo(base, "b".repeat(32))).toMatchObject({ canal: null })
+    const { vistaTaller } = await import("@/lib/mcp/talleres-mcp")
+    const vista: any = await vistaTaller(base, "gratitud-2026")
+    expect(vista.inscritos.find((i: any) => i.nombre === "De redes")).toMatchObject({ enlace: "Redes sociales" })
+    expect(vista.inscritos.find((i: any) => i.nombre === "De antes").enlace).toBeUndefined()
+  })
+})

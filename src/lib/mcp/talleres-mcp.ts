@@ -1,7 +1,7 @@
 import type { DbClient } from "@/lib/supabase/types"
 import { cargarMediosPago } from "@/lib/medios-pago"
 import { cargarTaller, listarTalleres } from "@/lib/operaciones/talleres"
-import { ETIQUETA_ESTADO_PAGO, ETIQUETA_ESTADO_TALLER, cortesiaLegible, kitLegible, type EstadoTaller, type Taller } from "@/lib/operaciones/talleres-reglas"
+import { ETIQUETA_CANAL, ETIQUETA_ESTADO_PAGO, ETIQUETA_ESTADO_TALLER, cortesiaLegible, kitLegible, type EstadoTaller, type Taller } from "@/lib/operaciones/talleres-reglas"
 import { cargarNominaTaller } from "@/lib/operaciones/talleres-nomina"
 import { listarTraslados } from "@/lib/operaciones/traslados"
 import { formatearFechaEvento } from "@/lib/utils/fechas"
@@ -153,6 +153,7 @@ export async function vistaTaller(supabase: DbClient, texto: string) {
       falta: f.pendiente,
       estado_pago: ETIQUETA_ESTADO_PAGO[f.estadoPago],
       como_se_inscribio: f.origen,
+      ...(f.canal === "redes" || f.canal === "fundacion" ? { enlace: ETIQUETA_CANAL[f.canal] } : {}),
       // Boleta de cortesia: de quien es (interno, con el celular a medias). Por asignar: todavia no tiene dueño.
       ...(f.regalo ? { cortesia: cortesiaLegible(f, { ocultarCelular: true }) } : {}),
       ...(f.por_asignar ? { por_asignar: true } : {}),

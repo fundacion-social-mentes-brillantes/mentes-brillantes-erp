@@ -9,6 +9,7 @@ import { formatearFechaHora, formatearFechaIso } from '@/lib/utils/fechas'
 import { pesos } from '@/lib/utils/pesos'
 import { metodoPagoLegible } from '@/lib/utils/textos'
 import {
+  ETIQUETA_CANAL,
   cortesiaLegible,
   documentoLegible,
   edadLegible,
@@ -52,6 +53,8 @@ export type FilaInscrito = {
   regalo_telefono: string | null
   /** Boleta de cortesia que todavia no tiene dueño. */
   por_asignar: boolean
+  /** Por cual enlace de la invitacion entro: redes o fundacion (null: sin dato). */
+  canal: string | null
   creado_en: string
   pagado: number
   pendiente: number
@@ -233,6 +236,7 @@ export function InscritosTaller({
                               <span className="font-semibold text-tinta hover:text-acento">{fila.nombre}</span>
                               <ChipKit kit={fila.kit} />
                               <ChipCortesia fila={fila} />
+                              <ChipRedes canal={fila.canal} />
                             </span>
                             <span className="block text-xs text-gris">
                               {[fila.documento && documentoLegible(fila.documento), edadLegible(fila.edad), fila.telefono].filter(Boolean).join(' · ') || 'Sin datos de contacto'}
@@ -302,6 +306,7 @@ export function InscritosTaller({
                         <span className="truncate">{fila.nombre}</span>
                         <ChipKit kit={fila.kit} />
                         <ChipCortesia fila={fila} />
+                        <ChipRedes canal={fila.canal} />
                       </p>
                       <p className="mt-0.5 text-xs text-gris">
                         {fila.pagado > 0 ? `Pagó ${pesos(fila.pagado)}` : 'Sin pagos'}
@@ -476,6 +481,9 @@ function DetalleInscrito({
               <dt className="text-xs text-gris">Se inscribió</dt>
               <dd className="text-tinta">
                 {formatearFechaHora(fila.creado_en)} {ORIGEN[fila.origen] ?? ''}
+                {fila.canal && ETIQUETA_CANAL[fila.canal as keyof typeof ETIQUETA_CANAL] && (
+                  <span className="block text-xs text-gris">Por: {ETIQUETA_CANAL[fila.canal as keyof typeof ETIQUETA_CANAL]}</span>
+                )}
               </dd>
             </div>
             <div>
@@ -657,4 +665,10 @@ function ChipCortesia({ fila }: { fila: Pick<FilaInscrito, 'regalo' | 'por_asign
   ) : (
     <span className="rounded-full bg-suave-2 px-2.5 py-0.5 text-xs font-semibold text-gris">Cortesía</span>
   )
+}
+
+/** «Redes» si entró por el enlace de redes sociales (el de la fundación es el de siempre: no lleva etiqueta). */
+function ChipRedes({ canal }: { canal: string | null }) {
+  if (canal !== 'redes') return null
+  return <span className="rounded-full bg-info/12 px-2.5 py-0.5 text-xs font-semibold text-info">Redes</span>
 }
