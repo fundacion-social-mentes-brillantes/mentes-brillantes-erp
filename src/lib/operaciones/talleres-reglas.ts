@@ -123,6 +123,57 @@ export function kitLegible(kit: boolean | null | undefined): string {
   return ""
 }
 
+// ------------------------------------------------------------- boletas de cortesia (cupos regalados)
+
+/**
+ * Pedido de Sebastian del 22 nov 2026: alguien le regala la entrada a otra persona. Él lo llama «boleta de
+ * cortesía». La inscripcion es siempre de quien va; el pago se pone en ella. Quien la dio es un dato interno: la
+ * boleta solo dice «Boleta de cortesía», nunca de quien.
+ * - recibido: se inscribe quien va y, si sabe, dice de quien es.
+ * - regalado: la inscribe quien la da (con los datos de quien va, o «por asignar» si la fundacion escoge a quien).
+ */
+export type TipoCortesia = "recibido" | "regalado"
+export type Cortesia = { tipo: TipoCortesia; nombre: string | null; telefono: string | null }
+
+/** El nombre de la inscripcion de una boleta de cortesia que todavia no tiene dueño. */
+export const NOMBRE_CORTESIA_POR_ASIGNAR = "Boleta de cortesía por asignar"
+
+/**
+ * Lo que manda la invitacion en `regalo`: { tipo, nombre?, telefono? }. Si no viene o viene mal, null y la
+ * inscripcion sigue como siempre. Un nombre o un celular raros se descartan solos (el resto se guarda).
+ */
+export function normalizarCortesia(valor: unknown): Cortesia | null {
+  if (!valor || typeof valor !== "object" || Array.isArray(valor)) return null
+  const datos = valor as Record<string, unknown>
+  const tipo = datos.tipo === "recibido" || datos.tipo === "regalado" ? datos.tipo : null
+  if (!tipo) return null
+  const nombre = typeof datos.nombre === "string" ? datos.nombre.trim().replace(/\s+/g, " ") : ""
+  const digitos = typeof datos.telefono === "string" || typeof datos.telefono === "number" ? String(datos.telefono).replace(/\D/g, "") : ""
+  return {
+    tipo,
+    nombre: nombre.length >= 2 && nombre.length <= 120 ? nombre : null,
+    telefono: digitos.length >= 7 && digitos.length <= 15 ? digitos : null,
+  }
+}
+
+/**
+ * La nota interna de una boleta de cortesia: «Boleta de cortesía de Fulano (cel. 3001234567)», o «(no sabe de
+ * quién)». `ocultarCelular` deja ver solo los ultimos 4 numeros. Null si no es cortesia.
+ */
+export function cortesiaLegible(
+  inscripcion: { regalo?: string | null; regalo_de?: string | null; regalo_telefono?: string | null },
+  opciones: { ocultarCelular?: boolean } = {}
+): string | null {
+  if (inscripcion.regalo !== "recibido" && inscripcion.regalo !== "regalado") return null
+  const telefono = inscripcion.regalo_telefono
+    ? opciones.ocultarCelular
+      ? `•••${inscripcion.regalo_telefono.slice(-4)}`
+      : inscripcion.regalo_telefono
+    : null
+  if (!inscripcion.regalo_de) return telefono ? `Boleta de cortesía (cel. ${telefono})` : "Boleta de cortesía (no sabe de quién)"
+  return `Boleta de cortesía de ${inscripcion.regalo_de}${telefono ? ` (cel. ${telefono})` : ""}`
+}
+
 /** Hasta esta edad (incluida) se cobra como niño; desde los 16, como adulto. */
 export const EDAD_MAXIMA_NINO = 15
 

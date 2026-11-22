@@ -9,6 +9,7 @@ import { formatearFechaHora, formatearFechaIso } from '@/lib/utils/fechas'
 import { pesos } from '@/lib/utils/pesos'
 import { metodoPagoLegible } from '@/lib/utils/textos'
 import {
+  cortesiaLegible,
   documentoLegible,
   edadLegible,
   enlaceBoleta,
@@ -45,6 +46,12 @@ export type FilaInscrito = {
   /** El codigo de su boleta (la base le pone uno a toda inscripcion). */
   codigo_boleta: string | null
   notas: string | null
+  /** Boleta de cortesia: recibido o regalado, y de quien (interno). */
+  regalo: string | null
+  regalo_de: string | null
+  regalo_telefono: string | null
+  /** Boleta de cortesia que todavia no tiene dueño. */
+  por_asignar: boolean
   creado_en: string
   pagado: number
   pendiente: number
@@ -225,6 +232,7 @@ export function InscritosTaller({
                             <span className="flex flex-wrap items-center gap-2">
                               <span className="font-semibold text-tinta hover:text-acento">{fila.nombre}</span>
                               <ChipKit kit={fila.kit} />
+                              <ChipCortesia fila={fila} />
                             </span>
                             <span className="block text-xs text-gris">
                               {[fila.documento && documentoLegible(fila.documento), edadLegible(fila.edad), fila.telefono].filter(Boolean).join(' · ') || 'Sin datos de contacto'}
@@ -293,6 +301,7 @@ export function InscritosTaller({
                         {fila.asistio && <Check className="h-4 w-4 shrink-0 text-verde" aria-label="Llegó" />}
                         <span className="truncate">{fila.nombre}</span>
                         <ChipKit kit={fila.kit} />
+                        <ChipCortesia fila={fila} />
                       </p>
                       <p className="mt-0.5 text-xs text-gris">
                         {fila.pagado > 0 ? `Pagó ${pesos(fila.pagado)}` : 'Sin pagos'}
@@ -489,6 +498,31 @@ function DetalleInscrito({
                 <dd className="text-tinta">{textoRespuesta(p, fila.respuestas[p.id])}</dd>
               </div>
             ))}
+            {fila.regalo && (
+              <div className="sm:col-span-2 lg:col-span-3">
+                <dt className="text-xs text-gris">Boleta de cortesía (solo la ve el equipo)</dt>
+                <dd className="text-tinta">
+                  {cortesiaLegible(fila)}
+                  {fila.regalo_telefono && (
+                    <>
+                      {' · '}
+                      <a
+                        href={`https://wa.me/${numeroWhatsApp(fila.regalo_telefono) ?? fila.regalo_telefono}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-acento hover:underline"
+                      >
+                        escribirle
+                      </a>
+                    </>
+                  )}
+                  <span className="block text-xs text-gris">
+                    {fila.regalo === 'regalado' ? 'La inscribió quien la dio.' : 'Lo contó quien va.'}
+                    {fila.por_asignar && ' Todavía no tiene dueño: dale «Editar» y pon los datos de quien va (el pago se queda).'}
+                  </span>
+                </dd>
+              </div>
+            )}
             {fila.notas && (
               <div className="sm:col-span-2 lg:col-span-3">
                 <dt className="text-xs text-gris">Notas</dt>
@@ -612,5 +646,15 @@ function DetalleInscrito({
         </>
       )}
     </div>
+  )
+}
+
+/** «Cortesía» o, si todavía no tiene dueño, «Por asignar». De quién es se ve en el detalle. */
+function ChipCortesia({ fila }: { fila: Pick<FilaInscrito, 'regalo' | 'por_asignar'> }) {
+  if (!fila.regalo) return null
+  return fila.por_asignar ? (
+    <span className="rounded-full bg-ambar/12 px-2.5 py-0.5 text-xs font-semibold text-ambar">Por asignar</span>
+  ) : (
+    <span className="rounded-full bg-suave-2 px-2.5 py-0.5 text-xs font-semibold text-gris">Cortesía</span>
   )
 }

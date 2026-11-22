@@ -1155,6 +1155,10 @@ export type Database = {
           nombre: string
           notas: string | null
           origen: string
+          por_asignar: boolean
+          regalo: string | null
+          regalo_de: string | null
+          regalo_telefono: string | null
           respuestas: Json
           taller_id: string
           telefono: string | null
@@ -1180,6 +1184,10 @@ export type Database = {
           nombre: string
           notas?: string | null
           origen?: string
+          por_asignar?: boolean
+          regalo?: string | null
+          regalo_de?: string | null
+          regalo_telefono?: string | null
           respuestas?: Json
           taller_id: string
           telefono?: string | null
@@ -1205,6 +1213,10 @@ export type Database = {
           nombre?: string
           notas?: string | null
           origen?: string
+          por_asignar?: boolean
+          regalo?: string | null
+          regalo_de?: string | null
+          regalo_telefono?: string | null
           respuestas?: Json
           taller_id?: string
           telefono?: string | null

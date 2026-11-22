@@ -8,7 +8,9 @@ import { OperacionError, exigir, exigirMontoPositivo } from "./errores"
 import { crearEgreso, crearVentaExterna } from "./movimientos"
 import {
   ESTADOS_TALLER,
+  NOMBRE_CORTESIA_POR_ASIGNAR,
   ORIGENES_INSCRIPCION,
+  normalizarCortesia,
   normalizarCorreo,
   normalizarDocumento,
   normalizarEdad,
@@ -48,7 +50,7 @@ export * from "./talleres-reglas"
 // ------------------------------------------------------------- lecturas
 
 const COLUMNAS_INSCRIPCION =
-  "id, taller_id, nombre, documento, edad, kit, telefono, correo, respuestas, valor_acordado, estado, asistio, hora_llegada, origen, asistente_id, autorizo_datos_en, comprobante_ruta, comprobante_en, codigo_boleta, notas, creado_en, creado_por, actualizado_en"
+  "id, taller_id, nombre, documento, edad, kit, telefono, correo, respuestas, valor_acordado, estado, asistio, hora_llegada, origen, asistente_id, autorizo_datos_en, comprobante_ruta, comprobante_en, codigo_boleta, notas, creado_en, creado_por, actualizado_en, regalo, regalo_de, regalo_telefono, por_asignar"
 const COLUMNAS_PAGO = "id, taller_inscripcion_id, monto, metodo_pago, fecha, estado, notas, creado_en"
 const COLUMNAS_GASTO = "id, concepto, monto, categoria, metodo_pago, fecha, estado, notas, taller_id"
 
@@ -389,6 +391,13 @@ export type DatosInscripcion = {
   /** Para la puerta: llega e inscribe en el mismo paso. */
   asistio?: boolean
   notas?: string | null
+  /** Boleta de cortesia (alguien le regalo la entrada): { tipo: "recibido" | "regalado", nombre?, telefono? }. */
+  regalo?: unknown
+  /**
+   * Boleta de cortesia que la fundacion le asigna despues a alguien: queda «Boleta de cortesía por asignar», sin
+   * documento ni edad, con kit y el valor de adulto. Exige `regalo` de tipo "regalado" con el nombre de quien la da.
+   */
+  cortesiaPorAsignar?: boolean
 }
 
 export async function inscribirEnTaller(supabase: DbClient, actor: ActorErp, datos: DatosInscripcion) {
@@ -404,26 +413,37 @@ export async function inscribirEnTaller(supabase: DbClient, actor: ActorErp, dat
     throw new OperacionError("Para inscribirte debes autorizar el uso de tus datos para este taller.")
   }
 
-  const nombre = String(datos.nombre ?? "").trim()
+  // Boleta de cortesia: quien la dio queda como dato interno. «Por asignar»: todavia no se sabe quien va.
+  const cortesia = normalizarCortesia(datos.regalo)
+  const porAsignar = datos.cortesiaPorAsignar === true
+  if (porAsignar && (cortesia?.tipo !== "regalado" || !cortesia.nombre)) {
+    throw new OperacionError("Para dar una boleta de cortesía sin decir a quién, escribe tu nombre.")
+  }
+
+  const nombre = porAsignar ? NOMBRE_CORTESIA_POR_ASIGNAR : String(datos.nombre ?? "").trim()
   exigir(nombre, "El nombre es obligatorio.")
   if (nombre.length > 120) throw new OperacionError("El nombre es muy largo (máximo 120 caracteres).")
-  const documento = normalizarDocumento(datos.documento)
-  const edad = normalizarEdad(datos.edad)
-  const kitPedido = normalizarKit(datos.kit)
-  const telefono = normalizarTelefono(datos.telefono)
-  const correo = normalizarCorreo(datos.correo)
-  if (desdeInvitacion) {
+  const documento = porAsignar ? null : normalizarDocumento(datos.documento)
+  const edad = porAsignar ? null : normalizarEdad(datos.edad)
+  const kitPedido = porAsignar ? true : normalizarKit(datos.kit)
+  const telefono = porAsignar ? null : normalizarTelefono(datos.telefono)
+  const correo = porAsignar ? null : normalizarCorreo(datos.correo)
+  if (desdeInvitacion && !porAsignar) {
     exigir(documento, "La cédula es obligatoria.")
     exigir(telefono, "El celular es obligatorio.")
   }
 
-  const respuestas = validarRespuestas(preguntasGuardadas(taller.preguntas), datos.respuestas, {
-    exigirObligatorias: desdeInvitacion,
+  // Las preguntas del taller las responde quien va; en una boleta por asignar se responden despues.
+  const respuestas = validarRespuestas(preguntasGuardadas(taller.preguntas), porAsignar ? {} : datos.respuestas, {
+    exigirObligatorias: desdeInvitacion && !porAsignar,
   })
 
   // Lo del taller: desde los 16 pagan su valor (y van con kit si el taller cobra distinto a los niños); un niño,
-  // segun lleve kit o no. Desde la invitacion siempre es eso; el equipo puede poner otro valor a mano.
-  const { valor: valorDelTaller, kit } = valorYKitDeInscripcion(taller, { documento, edad, kit: kitPedido })
+  // segun lleve kit o no. Desde la invitacion siempre es eso; el equipo puede poner otro valor a mano. Una boleta
+  // de cortesia por asignar vale como la de un adulto, con kit.
+  const { valor: valorDelTaller, kit } = porAsignar
+    ? { valor: Number(taller.precio || 0), kit: true }
+    : valorYKitDeInscripcion(taller, { documento, edad, kit: kitPedido })
   let valorAcordado = valorDelTaller
   if (!desdeInvitacion && datos.valorAcordado !== null && datos.valorAcordado !== undefined && String(datos.valorAcordado).trim() !== "") {
     valorAcordado = Number(datos.valorAcordado)
@@ -457,7 +477,7 @@ export async function inscribirEnTaller(supabase: DbClient, actor: ActorErp, dat
     if ((count ?? 0) >= taller.cupo) throw new OperacionError("Se llenaron los cupos de este taller.")
   }
 
-  const asistenteId = datos.asistenteId || (await buscarAsistenteParaEnlazar(supabase, documento, telefono))
+  const asistenteId = porAsignar ? null : datos.asistenteId || (await buscarAsistenteParaEnlazar(supabase, documento, telefono))
   const ahora = new Date().toISOString()
   const notas = textoOpcional(datos.notas, 1000, "La nota")
 
@@ -480,6 +500,10 @@ export async function inscribirEnTaller(supabase: DbClient, actor: ActorErp, dat
         asistio: Boolean(datos.asistio),
         hora_llegada: datos.asistio ? ahora : null,
         notas,
+        regalo: cortesia?.tipo ?? null,
+        regalo_de: cortesia?.nombre ?? null,
+        regalo_telefono: cortesia?.telefono ?? null,
+        por_asignar: porAsignar,
         creado_por: UUID.test(actor.userId || "") ? actor.userId : null,
       },
     ])
@@ -526,6 +550,8 @@ export async function editarInscripcion(
     exigir(nombre, "El nombre es obligatorio.")
     if (nombre.length > 120) throw new OperacionError("El nombre es muy largo (máximo 120 caracteres).")
     fila.nombre = nombre
+    // Una boleta de cortesia por asignar deja de estarlo cuando se le pone el nombre de quien va.
+    if (actual.por_asignar && nombre !== NOMBRE_CORTESIA_POR_ASIGNAR) fila.por_asignar = false
   }
   if (cambios.documento !== undefined) {
     const documento = normalizarDocumento(cambios.documento)
@@ -553,7 +579,8 @@ export async function editarInscripcion(
     edad: fila.edad !== undefined ? fila.edad : actual.edad,
     kit: fila.kit !== undefined ? fila.kit : actual.kit,
   }
-  if (persona.documento !== actual.documento || persona.edad !== actual.edad || persona.kit !== actual.kit) {
+  // Al asignar una boleta de cortesia, su valor no cambia: ya la pagaron como la de un adulto.
+  if (!actual.por_asignar && (persona.documento !== actual.documento || persona.edad !== actual.edad || persona.kit !== actual.kit)) {
     const taller = await leerTallerPorId(supabase, actual.taller_id)
     if (tienePreciosNinos(taller)) {
       const regla = valorYKitDeInscripcion(taller, persona)
@@ -666,6 +693,7 @@ export async function entradaPorCodigo(supabase: DbClient, codigo: string) {
       estado: inscripcion.estado,
       asistio: inscripcion.asistio,
       horaLlegada: inscripcion.hora_llegada,
+      porAsignar: Boolean(inscripcion.por_asignar),
     },
     numero: cancelada ? null : (anteriores.data ?? []).length,
     cancelada,
@@ -703,6 +731,9 @@ export async function registrarLlegadaPorCodigo(supabase: DbClient, codigo: stri
     throw new OperacionError(`Esa entrada es de otro taller: ${entrada.taller.nombre}.`)
   }
   if (entrada.cancelada) throw new OperacionError(`La inscripción de ${entrada.inscripcion.nombre} está cancelada.`)
+  if (entrada.inscripcion.porAsignar) {
+    throw new OperacionError("Esta boleta de cortesía todavía no tiene dueño: edítala en Inscritos con los datos de quien va.")
+  }
 
   const yaHabiaLlegado = entrada.inscripcion.asistio
   const horaLlegada = yaHabiaLlegado

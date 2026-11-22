@@ -17,6 +17,7 @@ import {
 import {
   ESTADOS_TALLER,
   ETIQUETA_ESTADO_TALLER,
+  NOMBRE_CORTESIA_POR_ASIGNAR,
   edadLegible,
   normalizarCorreo,
   normalizarDocumento,
@@ -430,8 +431,10 @@ export const OPERACIONES_TALLERES: DefinicionOperacion[] = [
     titulo: "Cambiar los datos de una inscripcion a un taller",
     descripcion:
       "Cambia los datos de una inscripcion: nombre, cedula o tarjeta de identidad, edad, kit, celular, correo, notas o " +
-      "a quien del ERP esta enlazada. Sirve para corregir un dato o para pasar un cupo regalado (ya pagado) a otra " +
-      "persona: los pagos se quedan en la inscripcion. Manda solo los campos que cambian. Si el taller cobra distinto " +
+      "a quien del ERP esta enlazada. Sirve para corregir un dato, para pasar un cupo regalado (ya pagado) a otra " +
+      "persona, o para asignar una «Boleta de cortesía por asignar» (pon nombre, cedula, edad, kit y celular de quien " +
+      "va; al ponerle nombre deja de estar por asignar y su valor no cambia): los pagos se quedan en la inscripcion. " +
+      "Manda solo los campos que cambian. Si el taller cobra distinto " +
       "a los niños, el valor a pagar se ajusta solo al cambiar edad, documento o kit; un valor a mano (descuento o " +
       "cortesia) solo lo pone el admin.",
     roles: ["admin", "caja"],
@@ -462,7 +465,7 @@ export const OPERACIONES_TALLERES: DefinicionOperacion[] = [
       const buscada = await resolverInscripcion(admin, taller.id, { inscripcionId: args.inscripcion_id, persona: args.persona })
       const { data: actual, error } = await admin
         .from("taller_inscripciones")
-        .select("id, nombre, documento, edad, kit, telefono, correo, notas, asistente_id, valor_acordado, estado")
+        .select("id, nombre, documento, edad, kit, telefono, correo, notas, asistente_id, valor_acordado, estado, por_asignar")
         .eq("id", buscada.id)
         .single()
       if (error || !actual) throw new OperacionMcpError("No se pudo leer la inscripción.")
@@ -536,7 +539,8 @@ export const OPERACIONES_TALLERES: DefinicionOperacion[] = [
       let valorDespues = cambios.valorAcordado ?? valorAntes
       let kitDespues = despues.kit
       const tocaRegla = despues.documento !== actual.documento || despues.edad !== actual.edad || despues.kit !== actual.kit
-      if (tocaRegla && tienePreciosNinos(taller)) {
+      // Al asignar una boleta de cortesia su valor no cambia (ya la pagaron como la de un adulto), igual que en la web.
+      if (tocaRegla && !actual.por_asignar && tienePreciosNinos(taller)) {
         const regla = valorYKitDeInscripcion(taller, despues)
         kitDespues = regla.kit
         if (cambios.valorAcordado === undefined) valorDespues = regla.valor
@@ -596,6 +600,9 @@ export const OPERACIONES_TALLERES: DefinicionOperacion[] = [
         avisos: [
           `Los pagos se quedan en esta inscripción${pagado > 0 ? ` (ya pagó ${money(pagado)})` : ""}: es el mismo cupo con otros datos. La boleta y su QR no cambian.`,
           valorDespues !== valorAntes ? `El valor a pagar pasa de ${money(valorAntes)} a ${money(valorDespues)}.` : null,
+          actual.por_asignar && cambios.nombre !== undefined && cambios.nombre !== NOMBRE_CORTESIA_POR_ASIGNAR
+            ? `La boleta de cortesía queda asignada a ${cambios.nombre}: ya no sale como «por asignar».`
+            : null,
           cambios.nombre !== undefined && actual.asistente_id && args.persona_erp === undefined
             ? "Sigue enlazada a la ficha del ERP de antes. Si el cupo pasó a otra persona, vuelve a preparar con persona_erp: «ninguna» (o el nombre de la nueva)."
             : null,
