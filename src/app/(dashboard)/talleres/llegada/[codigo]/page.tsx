@@ -73,7 +73,7 @@ export default async function LlegadaPage({ params }: { params: Promise<{ codigo
           </li>
         </ul>
         <p className="mt-3 text-sm font-semibold">
-          {entrada.pendiente > 0 ? (
+          {entrada.pendiente > 0 && !inscripcion.asistio ? null : entrada.pendiente > 0 ? (
             <span className="text-ambar">Debe {pesos(entrada.pendiente)}: cóbrale en la puerta del taller</span>
           ) : entrada.valor > 0 ? (
             <span className="text-verde">Pagó todo</span>
@@ -89,6 +89,10 @@ export default async function LlegadaPage({ params }: { params: Promise<{ codigo
             cancelada={entrada.cancelada}
             yaLlego={inscripcion.asistio}
             horaLlegada={inscripcion.horaLlegada}
+            inscripcionId={inscripcion.id}
+            nombre={inscripcion.nombre}
+            pendiente={entrada.pendiente}
+            canal={inscripcion.canal}
           />
         </div>
       </section>

@@ -103,14 +103,17 @@ describe("la entrada de una boleta", () => {
 describe("registrar la llegada con el QR", () => {
   it("marca que llego con la hora y dice cuantos van, sin contar los cancelados", async () => {
     const supabase = base()
+    // ya pagó todo (la otra mitad llegó después)
+    supabase.tablas.ventas_externas.push({ id: "v-3", taller_inscripcion_id: "i-1", monto: 60000, metodo_pago: "efectivo", fecha: "2026-12-18" })
     const r = await registrarLlegadaPorCodigo(supabase, CODIGO, { tallerId: "t-1" })
     expect(r).toMatchObject({
+      estado: "llego",
       yaHabiaLlegado: false,
       inscripcionId: "i-1",
       nombre: "María Ríos",
       kit: true,
       numero: 2,
-      pendiente: 60000,
+      pendiente: 0,
       tallerId: "t-1",
       llegaron: 2,
       total: 3,
@@ -118,6 +121,18 @@ describe("registrar la llegada con el QR", () => {
     expect(r.horaLlegada).toBeTruthy()
     const fila = supabase.tablas.taller_inscripciones.find((f: { id: string }) => f.id === "i-1")!
     expect(fila).toMatchObject({ asistio: true, hora_llegada: r.horaLlegada })
+  })
+
+  it("quien todavía debe no entra solo: vuelve «debe» sin marcar nada, y entra si el equipo lo deja a propósito", async () => {
+    const supabase = base({ taller_inscripciones: [inscripcion({ canal: "redes" })] })
+    const r = await registrarLlegadaPorCodigo(supabase, CODIGO, { tallerId: "t-1" })
+    expect(r).toMatchObject({ estado: "debe", yaHabiaLlegado: false, horaLlegada: null, pendiente: 60000, canal: "redes", nombre: "María Ríos" })
+    expect(supabase.escrituras).toHaveLength(0)
+    const igual = await registrarLlegadaPorCodigo(supabase, CODIGO, { tallerId: "t-1", aunqueDeba: true })
+    expect(igual).toMatchObject({ estado: "llego", pendiente: 60000 })
+    expect(supabase.tablas.taller_inscripciones[0]).toMatchObject({ asistio: true })
+    // ya adentro, otra lectura dice «ya», deba o no
+    expect(await registrarLlegadaPorCodigo(supabase, CODIGO, { tallerId: "t-1" })).toMatchObject({ estado: "ya", pendiente: 60000 })
   })
 
   it("la misma boleta otra vez no cambia nada y dice a que hora entro", async () => {
@@ -142,6 +157,6 @@ describe("registrar la llegada con el QR", () => {
 
   it("sin taller (la pagina que abre la camara del celular) vale la boleta de cualquier taller", async () => {
     const supabase = base()
-    await expect(registrarLlegadaPorCodigo(supabase, "a".repeat(32))).resolves.toMatchObject({ yaHabiaLlegado: false, nombre: "Luis", numero: 3 })
+    await expect(registrarLlegadaPorCodigo(supabase, "a".repeat(32), { aunqueDeba: true })).resolves.toMatchObject({ estado: "llego", nombre: "Luis", numero: 3 })
   })
 })

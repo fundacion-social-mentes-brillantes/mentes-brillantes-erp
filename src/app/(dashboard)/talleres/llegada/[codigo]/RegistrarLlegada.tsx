@@ -5,9 +5,11 @@ import { CircleAlert, CircleCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { formatearHora } from '@/lib/utils/fechas'
 import { registrarLlegadaQrAction } from '../../actions'
+import { AvisoDebe } from '../../AvisoDebe'
 
 // El boton de la pagina de una entrada: registra la llegada y dice como va la
-// puerta (cuantos llegaron de cuantos).
+// puerta (cuantos llegaron de cuantos). Si todavia debe, sale «DEBE $…» en rojo
+// y no entra hasta que el equipo cobre o la deje entrar igual (AvisoDebe).
 
 export function RegistrarLlegada({
   codigo,
@@ -15,12 +17,20 @@ export function RegistrarLlegada({
   cancelada,
   yaLlego,
   horaLlegada,
+  inscripcionId,
+  nombre,
+  pendiente: debe,
+  canal,
 }: {
   codigo: string
   tallerId: string
   cancelada: boolean
   yaLlego: boolean
   horaLlegada: string | null
+  inscripcionId: string
+  nombre: string
+  pendiente: number
+  canal: string | null
 }) {
   const [pendiente, iniciar] = useTransition()
   const [error, setError] = useState<string | null>(null)
@@ -54,6 +64,20 @@ export function RegistrarLlegada({
     )
   }
 
+  if (debe > 0) {
+    return (
+      <AvisoDebe
+        tallerId={tallerId}
+        inscripcionId={inscripcionId}
+        codigo={codigo}
+        nombre={nombre}
+        pendiente={debe}
+        canal={canal}
+        alEntrar={(l) => setHecho({ hora: l.horaLlegada, llegaron: l.llegaron, total: l.total, yaHabia: l.yaHabiaLlegado })}
+      />
+    )
+  }
+
   const registrar = () => {
     setError(null)
     iniciar(async () => {
@@ -61,6 +85,11 @@ export function RegistrarLlegada({
         const r = await registrarLlegadaQrAction(tallerId, codigo)
         if (!r.llegada) {
           setError(r.error ?? 'No se pudo registrar la llegada.')
+          return
+        }
+        if (r.llegada.estado === 'debe') {
+          // Entre que se abrio la pagina y el toque quedo debiendo (p. ej. se anulo un pago): se recarga y sale el aviso.
+          window.location.reload()
           return
         }
         setHecho({ hora: r.llegada.horaLlegada, llegaron: r.llegada.llegaron, total: r.llegada.total, yaHabia: r.llegada.yaHabiaLlegado })

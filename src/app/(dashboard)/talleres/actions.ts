@@ -223,19 +223,25 @@ export type LlegadaQrState = { error?: string; llegada?: LlegadaRegistrada }
 /**
  * La llegada de quien muestra el QR de su boleta: desde el lector de la puerta
  * (con `tallerId`, solo vale una entrada de ese taller) o desde la pagina que
- * abre la camara normal del celular al leer el QR (sin taller).
+ * abre la camara normal del celular al leer el QR (sin taller). Si todavia debe,
+ * no se marca (vuelve con estado "debe") salvo que el equipo escoja dejarla
+ * entrar igual (`aunqueDeba`).
  */
-export async function registrarLlegadaQrAction(tallerId: string | null, leido: string): Promise<LlegadaQrState> {
+export async function registrarLlegadaQrAction(
+  tallerId: string | null,
+  leido: string,
+  opciones: { aunqueDeba?: boolean } = {}
+): Promise<LlegadaQrState> {
   let llegada: LlegadaRegistrada
   try {
     const { supabase } = await actorConRol(['admin', 'caja'])
     const codigo = codigoDeBoleta(leido)
     if (!codigo) return { error: 'Ese QR no es una entrada de un taller.' }
-    llegada = await registrarLlegadaPorCodigo(supabase, codigo, { tallerId })
+    llegada = await registrarLlegadaPorCodigo(supabase, codigo, { tallerId, aunqueDeba: opciones.aunqueDeba === true })
   } catch (e) {
     return errorDeAccion(e, 'No se pudo registrar la llegada.', 'talleres')
   }
-  if (!llegada.yaHabiaLlegado) revalidarTaller(llegada.tallerId)
+  if (llegada.estado === "llego") revalidarTaller(llegada.tallerId)
   return { llegada }
 }
 

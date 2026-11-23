@@ -372,6 +372,16 @@ export async function buscarAsistenteParaEnlazar(
   return null
 }
 
+/** El nombre para comparar repetidos: sin tildes, sin mayusculas y con un solo espacio entre palabras. */
+function nombreComparable(nombre: string | null | undefined): string {
+  return String(nombre ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
 export type DatosInscripcion = {
   tallerId: string
   nombre: string
@@ -431,8 +441,11 @@ export async function inscribirEnTaller(supabase: DbClient, actor: ActorErp, dat
   const kitPedido = porAsignar ? true : normalizarKit(datos.kit)
   const telefono = porAsignar ? null : normalizarTelefono(datos.telefono)
   const correo = porAsignar ? null : normalizarCorreo(datos.correo)
+  // Por el enlace de redes sociales no se pide documento (pedido de la hermana de Sebastian, 23 nov 2026): ahi los
+  // repetidos se reconocen por el nombre y el celular (abajo).
+  const canal = normalizarCanal(datos.canal)
   if (desdeInvitacion && !porAsignar) {
-    exigir(documento, "La cédula es obligatoria.")
+    if (canal !== "redes") exigir(documento, "La cédula es obligatoria.")
     exigir(telefono, "El celular es obligatorio.")
   }
 
@@ -471,6 +484,25 @@ export async function inscribirEnTaller(supabase: DbClient, actor: ActorErp, dat
     }
   }
 
+  // Sin documento, la misma persona se reconoce por el nombre (sin tildes ni mayusculas) y el celular. No basta el
+  // celular solo: en un grupo todos llevan el mismo.
+  if (!documento && telefono && !porAsignar) {
+    const { data: mismoCelular } = await supabase
+      .from("taller_inscripciones")
+      .select("id, nombre")
+      .eq("taller_id", taller.id)
+      .eq("telefono", telefono)
+      .neq("estado", "cancelado")
+    const repetida = (mismoCelular ?? []).find((r) => nombreComparable(r.nombre) === nombreComparable(nombre))
+    if (repetida) {
+      throw new OperacionError(
+        desdeInvitacion
+          ? "Esa persona ya está inscrita en este taller. Si perdiste tu boleta, escríbenos y te la reenviamos."
+          : `Esa persona ya está inscrita en este taller (${repetida.nombre}, con el mismo celular).`
+      )
+    }
+  }
+
   if (desdeInvitacion && taller.cupo) {
     const { count } = await supabase
       .from("taller_inscripciones")
@@ -480,7 +512,12 @@ export async function inscribirEnTaller(supabase: DbClient, actor: ActorErp, dat
     if ((count ?? 0) >= taller.cupo) throw new OperacionError("Se llenaron los cupos de este taller.")
   }
 
-  const asistenteId = porAsignar ? null : datos.asistenteId || (await buscarAsistenteParaEnlazar(supabase, documento, telefono))
+  // Desde la invitacion, sin documento no se enlaza a una ficha por el celular: en un grupo todos llevan el del adulto
+  // y un niño quedaria en la ficha de su mamá. (El equipo puede enlazarla a mano.)
+  const asistenteId =
+    porAsignar || (desdeInvitacion && !documento)
+      ? null
+      : datos.asistenteId || (await buscarAsistenteParaEnlazar(supabase, documento, telefono))
   const ahora = new Date().toISOString()
   const notas = textoOpcional(datos.notas, 1000, "La nota")
 
@@ -507,7 +544,7 @@ export async function inscribirEnTaller(supabase: DbClient, actor: ActorErp, dat
         regalo_de: cortesia?.nombre ?? null,
         regalo_telefono: cortesia?.telefono ?? null,
         por_asignar: porAsignar,
-        canal: normalizarCanal(datos.canal),
+        canal,
         creado_por: UUID.test(actor.userId || "") ? actor.userId : null,
       },
     ])
@@ -698,6 +735,7 @@ export async function entradaPorCodigo(supabase: DbClient, codigo: string) {
       asistio: inscripcion.asistio,
       horaLlegada: inscripcion.hora_llegada,
       porAsignar: Boolean(inscripcion.por_asignar),
+      canal: inscripcion.canal ?? null,
     },
     numero: cancelada ? null : (anteriores.data ?? []).length,
     cancelada,
@@ -728,7 +766,17 @@ export async function conteoLlegadas(supabase: DbClient, tallerId: string) {
  * con la misma boleta. Con `tallerId`, la entrada tiene que ser de ese taller
  * (en la puerta de un taller no vale la boleta de otro).
  */
-export async function registrarLlegadaPorCodigo(supabase: DbClient, codigo: string, opciones: { tallerId?: string | null } = {}) {
+/**
+ * La llegada de quien muestra su QR. Quien todavia debe NO entra solo (pedido de Sebastian del 23 nov 2026: el
+ * enlace de redes solo muestra el QR con el pago registrado, pero un QR se puede armar a mano): vuelve con
+ * estado "debe" y sin marcar nada, y el equipo cobra (o registra lo que ya pago) o la deja entrar igual a proposito
+ * con `aunqueDeba`. Quien ya habia llegado sigue saliendo como "ya", deba o no.
+ */
+export async function registrarLlegadaPorCodigo(
+  supabase: DbClient,
+  codigo: string,
+  opciones: { tallerId?: string | null; aunqueDeba?: boolean } = {}
+) {
   const entrada = await entradaPorCodigo(supabase, codigo)
   if (!entrada) throw new OperacionError("Esa entrada no existe. Revisa que sea la boleta de un taller de la fundación.")
   if (opciones.tallerId && entrada.taller.id !== opciones.tallerId) {
@@ -740,12 +788,16 @@ export async function registrarLlegadaPorCodigo(supabase: DbClient, codigo: stri
   }
 
   const yaHabiaLlegado = entrada.inscripcion.asistio
+  const debeYNoEntra = !yaHabiaLlegado && entrada.pendiente > 0 && !opciones.aunqueDeba
   const horaLlegada = yaHabiaLlegado
     ? entrada.inscripcion.horaLlegada
-    : (await marcarAsistencia(supabase, entrada.inscripcion.id, true)).horaLlegada
+    : debeYNoEntra
+      ? null
+      : (await marcarAsistencia(supabase, entrada.inscripcion.id, true)).horaLlegada
   const conteo = await conteoLlegadas(supabase, entrada.taller.id)
 
   return {
+    estado: (yaHabiaLlegado ? "ya" : debeYNoEntra ? "debe" : "llego") as "ya" | "debe" | "llego",
     yaHabiaLlegado,
     horaLlegada,
     inscripcionId: entrada.inscripcion.id,
@@ -753,6 +805,7 @@ export async function registrarLlegadaPorCodigo(supabase: DbClient, codigo: stri
     kit: entrada.inscripcion.kit,
     numero: entrada.numero,
     pendiente: entrada.pendiente,
+    canal: entrada.inscripcion.canal,
     tallerId: entrada.taller.id,
     tallerNombre: entrada.taller.nombre,
     ...conteo,

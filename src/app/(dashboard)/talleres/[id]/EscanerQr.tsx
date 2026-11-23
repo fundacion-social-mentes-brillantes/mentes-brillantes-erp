@@ -5,14 +5,18 @@ import { CircleAlert, CircleCheck, Flashlight, FlashlightOff, RotateCcw, ScanLin
 import { codigoDeBoleta } from '@/lib/operaciones/talleres-reglas'
 import { formatearHora } from '@/lib/utils/fechas'
 import { pesos } from '@/lib/utils/pesos'
+import type { LlegadaRegistrada } from '@/lib/operaciones/talleres'
 import { ChipKit } from '../piezas'
 import { marcarAsistenciaAction, registrarLlegadaQrAction } from '../actions'
+import { AvisoDebe } from '../AvisoDebe'
 
 // El lector de QR de la puerta: abre la camara de atras del celular y lee las
 // boletas una tras otra. Cada QR marca la llegada al instante y muestra el
 // nombre, con un pitido y (en Android) una vibracion. Lee con el BarcodeDetector
 // del navegador donde lo hay (Chrome de Android); el iPhone no lo tiene, y ahi
-// lee jsQR, que se carga solo al abrir el lector.
+// lee jsQR, que se carga solo al abrir el lector. Quien todavia debe no entra solo:
+// sale «DEBE $…» en rojo y el lector se detiene hasta que el equipo cobre o la
+// deje entrar igual (AvisoDebe).
 
 type Resultado =
   | {
@@ -24,6 +28,14 @@ type Resultado =
       hora: string | null
       inscripcionId: string
       /** Lo que traia el QR, para no volver a leerlo enseguida si se deshace. */
+      leido: string
+    }
+  | {
+      tipo: 'debe'
+      nombre: string
+      pendiente: number
+      canal: string | null
+      inscripcionId: string
       leido: string
     }
   | { tipo: 'error' | 'aviso'; texto: string }
@@ -142,6 +154,8 @@ export function EscanerQr({
   const lienzo = useRef<HTMLCanvasElement>(null)
   const pista = useRef<MediaStreamTrack | null>(null)
   const ocupado = useRef(false)
+  // Mientras se decide que hacer con alguien que debe, el lector no lee otro QR.
+  const enEspera = useRef(false)
   const leidos = useRef(new Map<string, number>())
   const [estado, setEstado] = useState<'abriendo' | 'leyendo' | 'sin-camara'>('abriendo')
   const [problema, setProblema] = useState<string | null>(null)
@@ -172,8 +186,14 @@ export function EscanerQr({
           return
         }
         const l = r.llegada
-        avisar(l.yaHabiaLlegado ? 'ya' : 'llego')
         setConteo({ llegaron: l.llegaron, total: l.total })
+        if (l.estado === 'debe') {
+          avisar('error')
+          enEspera.current = true
+          setResultado({ tipo: 'debe', nombre: l.nombre, pendiente: l.pendiente, canal: l.canal, inscripcionId: l.inscripcionId, leido: texto })
+          return
+        }
+        avisar(l.yaHabiaLlegado ? 'ya' : 'llego')
         setResultado({
           tipo: l.yaHabiaLlegado ? 'ya' : 'llego',
           nombre: l.nombre,
@@ -235,7 +255,7 @@ export function EscanerQr({
       setEstado('leyendo')
       const vuelta = async () => {
         if (!vivo) return
-        if (!ocupado.current && v.readyState >= 2 && lienzo.current) {
+        if (!ocupado.current && !enEspera.current && v.readyState >= 2 && lienzo.current) {
           try {
             const texto = await leer(v, lienzo.current)
             if (texto && vivo) await procesar(texto)
@@ -297,8 +317,39 @@ export function EscanerQr({
     }
   }
 
+  // Despues de cobrar o de dejarla entrar igual: queda como cualquier llegada.
+  const entroQuienDebia = (l: LlegadaRegistrada, leido: string) => {
+    enEspera.current = false
+    leidos.current.set(leido, Date.now())
+    avisar('llego')
+    setConteo({ llegaron: l.llegaron, total: l.total })
+    setResultado({
+      tipo: l.yaHabiaLlegado ? 'ya' : 'llego',
+      nombre: l.nombre,
+      kit: l.kit,
+      numero: l.numero,
+      pendiente: l.pendiente,
+      hora: l.horaLlegada,
+      inscripcionId: l.inscripcionId,
+      leido,
+    })
+  }
+
+  const noEntro = (nombre: string, leido: string) => {
+    enEspera.current = false
+    // Su celular puede seguir frente a la camara: que no salga otra vez enseguida.
+    leidos.current.set(leido, Date.now())
+    setResultado({ tipo: 'aviso', texto: `${nombre} no entró: sigue debiendo.` })
+  }
+
   const borde =
-    resultado?.tipo === 'llego' ? 'border-verde' : resultado?.tipo === 'ya' ? 'border-ambar' : resultado?.tipo === 'error' ? 'border-rojo' : 'border-white/80'
+    resultado?.tipo === 'llego'
+      ? 'border-verde'
+      : resultado?.tipo === 'ya'
+        ? 'border-ambar'
+        : resultado?.tipo === 'error' || resultado?.tipo === 'debe'
+          ? 'border-rojo'
+          : 'border-white/80'
 
   // z-[70]: por encima de todo, incluido el aviso de «Instalar Mentes Brillantes» (z-[60]).
 
@@ -348,7 +399,7 @@ export function EscanerQr({
       </div>
 
       <div className="relative mt-auto px-4 pb-[max(18px,env(safe-area-inset-bottom))]">
-        <div role="status" aria-live="polite" className="mx-auto max-w-md">
+        <div role="status" aria-live="polite" className="mx-auto max-h-[78vh] max-w-md overflow-y-auto rounded-2xl">
           {estado === 'sin-camara' ? (
             <div className="rounded-2xl bg-panel p-5 text-tinta">
               <p className="flex items-start gap-2 font-semibold">
@@ -356,6 +407,19 @@ export function EscanerQr({
                 {problema}
               </p>
               <p className="mt-2 text-sm text-gris">Mientras tanto, busca a cada persona por su nombre en la lista.</p>
+            </div>
+          ) : resultado?.tipo === 'debe' ? (
+            <div className="rounded-2xl bg-panel p-4">
+              <AvisoDebe
+                tallerId={tallerId}
+                inscripcionId={resultado.inscripcionId}
+                codigo={resultado.leido}
+                nombre={resultado.nombre}
+                pendiente={resultado.pendiente}
+                canal={resultado.canal}
+                alEntrar={(l) => entroQuienDebia(l, resultado.leido)}
+                alSaltar={() => noEntro(resultado.nombre, resultado.leido)}
+              />
             </div>
           ) : resultado ? (
             <TarjetaResultado resultado={resultado} deshaciendo={deshaciendo} alDeshacer={deshacer} />
@@ -376,7 +440,7 @@ function TarjetaResultado({
   deshaciendo,
   alDeshacer,
 }: {
-  resultado: Resultado
+  resultado: Exclude<Resultado, { tipo: 'debe' }>
   deshaciendo: boolean
   alDeshacer: () => void
 }) {

@@ -220,3 +220,40 @@ describe("por cuál enlace se inscribió (redes o fundación)", () => {
     expect(vista.inscritos.find((i: any) => i.nombre === "De antes").enlace).toBeUndefined()
   })
 })
+
+describe("el enlace de redes sociales, sin documento", () => {
+  const REDES = { nombre: "Camila Rojas", edad: "34", telefono: "300 555 1234", correo: "Camila@Correo.com", autorizoDatos: true, canal: "redes" }
+
+  it("se inscribe sin documento, con su correo, y paga según edad y kit", async () => {
+    const r = await inscribirDesdeInvitacion(base, "gratitud-2026", REDES)
+    expect(r.valor).toBe(120000)
+    expect(ultima()).toMatchObject({ nombre: "Camila Rojas", documento: null, telefono: "3005551234", correo: "camila@correo.com", canal: "redes" })
+    // su hija, en el mismo grupo: mismo celular y correo, otro nombre
+    await inscribirDesdeInvitacion(base, "gratitud-2026", { ...REDES, nombre: "Sofía Rojas", edad: "8", kit: false })
+    expect(ultima()).toMatchObject({ nombre: "Sofía Rojas", documento: null, valor_acordado: 0, kit: false })
+    expect(base.tablas.taller_inscripciones).toHaveLength(2)
+  })
+
+  it("la misma persona dos veces (mismo nombre, sin tildes ni mayúsculas, y mismo celular) no entra", async () => {
+    await inscribirDesdeInvitacion(base, "gratitud-2026", REDES)
+    await expect(
+      inscribirDesdeInvitacion(base, "gratitud-2026", { ...REDES, nombre: "  camila   ROJAS ", telefono: "+57 300 555 1234" })
+    ).rejects.toThrow(/ya está inscrita/)
+    // otro celular: es otra persona con el mismo nombre
+    await inscribirDesdeInvitacion(base, "gratitud-2026", { ...REDES, telefono: "3109998877" })
+    expect(base.tablas.taller_inscripciones).toHaveLength(2)
+  })
+
+  it("el enlace de la fundación sigue pidiendo el documento", async () => {
+    await expect(
+      inscribirDesdeInvitacion(base, "gratitud-2026", { ...REDES, canal: "fundacion" })
+    ).rejects.toThrow(/cédula es obligatoria/)
+    await expect(inscribirDesdeInvitacion(base, "gratitud-2026", { ...REDES, canal: undefined })).rejects.toThrow(/cédula es obligatoria/)
+  })
+
+  it("sin documento no se enlaza a una ficha del ERP por el celular (en un grupo todos llevan el del adulto)", async () => {
+    base.tablas.asistentes.push({ id: "a-mama", nombre: "Camila Rojas", telefono: "3005551234", cedula: "52000111" })
+    await inscribirDesdeInvitacion(base, "gratitud-2026", { ...REDES, nombre: "Sofía Rojas", edad: "8", kit: true })
+    expect(ultima()).toMatchObject({ nombre: "Sofía Rojas", asistente_id: null })
+  })
+})
