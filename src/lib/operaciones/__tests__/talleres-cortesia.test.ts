@@ -5,6 +5,8 @@ import { supabaseFalso } from "./supabase-falso"
 // inscripcion es de quien va, quien la dio es un dato interno y nada se marca como pagado.
 
 vi.mock("@/lib/utils/periodos", () => ({ assertFechaEditable: vi.fn(async () => null) }))
+// Algunas pruebas cargan el conector del asistente la primera vez: eso puede tardar más de 5 s en un PC ocupado.
+vi.setConfig({ testTimeout: 30_000 })
 
 const { cortesiaLegible, editarInscripcion, normalizarCortesia, registrarLlegadaPorCodigo, NOMBRE_CORTESIA_POR_ASIGNAR } = await import("../talleres")
 const { boletaPorCodigo, inscribirDesdeInvitacion } = await import("@/lib/integraciones/talleres-publico")
@@ -244,16 +246,35 @@ describe("el enlace de redes sociales, sin documento", () => {
     expect(base.tablas.taller_inscripciones).toHaveLength(2)
   })
 
-  it("el enlace de la fundación sigue pidiendo el documento", async () => {
+  it("el enlace de la fundación tampoco pide documento (desde el 29 nov); una invitación sin canal sí", async () => {
+    await inscribirDesdeInvitacion(base, "gratitud-2026", { ...REDES, canal: "fundacion" })
+    expect(ultima()).toMatchObject({ nombre: "Camila Rojas", documento: null, canal: "fundacion" })
     await expect(
-      inscribirDesdeInvitacion(base, "gratitud-2026", { ...REDES, canal: "fundacion" })
+      inscribirDesdeInvitacion(base, "gratitud-2026", { ...REDES, nombre: "Otra Persona", canal: undefined })
     ).rejects.toThrow(/cédula es obligatoria/)
-    await expect(inscribirDesdeInvitacion(base, "gratitud-2026", { ...REDES, canal: undefined })).rejects.toThrow(/cédula es obligatoria/)
   })
 
-  it("sin documento no se enlaza a una ficha del ERP por el celular (en un grupo todos llevan el del adulto)", async () => {
-    base.tablas.asistentes.push({ id: "a-mama", nombre: "Camila Rojas", telefono: "3005551234", cedula: "52000111" })
+  it("sin documento se enlaza a su ficha solo si coinciden el celular o el correo Y el nombre", async () => {
+    base.tablas.asistentes.push(
+      { id: "a-mama", nombre: "Camila Andrea Rojas Pérez", telefono: "300 555 1234", correo: null, cedula: "52000111" },
+      { id: "a-tio", nombre: "Mario Rojas", telefono: null, correo: "mario@correo.com", cedula: null }
+    )
+    // la hija, con el celular y el correo de la mamá: no queda en la ficha de la mamá
     await inscribirDesdeInvitacion(base, "gratitud-2026", { ...REDES, nombre: "Sofía Rojas", edad: "8", kit: true })
     expect(ultima()).toMatchObject({ nombre: "Sofía Rojas", asistente_id: null })
+    // la mamá, por su celular y su nombre (más corto que el de la ficha)
+    await inscribirDesdeInvitacion(base, "gratitud-2026", { ...REDES, canal: "fundacion" })
+    expect(ultima()).toMatchObject({ nombre: "Camila Rojas", asistente_id: "a-mama" })
+    // el tío, por su correo y su nombre
+    await inscribirDesdeInvitacion(base, "gratitud-2026", { ...REDES, nombre: "mario rojas", telefono: "3110000000", correo: "Mario@Correo.com" })
+    expect(ultima()).toMatchObject({ asistente_id: "a-tio" })
+  })
+
+  it("nombres compatibles: todas las palabras del más corto, al menos nombre y apellido", async () => {
+    const { nombresCompatibles } = await import("../talleres")
+    expect(nombresCompatibles("Ana Gómez", "Ana María Gómez Ruiz")).toBe(true)
+    expect(nombresCompatibles("ANA  gomez", "Ana Gómez")).toBe(true)
+    expect(nombresCompatibles("Sofía Rojas", "Camila Rojas")).toBe(false)
+    expect(nombresCompatibles("Camila", "Camila Rojas")).toBe(false)
   })
 })

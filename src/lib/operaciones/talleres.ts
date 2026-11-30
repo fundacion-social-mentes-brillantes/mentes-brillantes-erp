@@ -372,6 +372,47 @@ export async function buscarAsistenteParaEnlazar(
   return null
 }
 
+/**
+ * ¿Pueden ser la misma persona? Todas las palabras del nombre mas corto (al menos dos: nombre y apellido) estan en el
+ * otro: «Ana Gómez» y «Ana María Gómez Ruiz» si; «Sofía Rojas» y «Camila Rojas» no.
+ */
+export function nombresCompatibles(a: string | null | undefined, b: string | null | undefined): boolean {
+  const [corto, largo] = [nombreComparable(a).split(" ").filter(Boolean), nombreComparable(b).split(" ").filter(Boolean)].sort(
+    (x, y) => x.length - y.length
+  )
+  if (corto.length < 2) return false
+  return corto.every((palabra) => largo.includes(palabra))
+}
+
+/**
+ * La ficha del ERP de quien se inscribe sin documento: la que tenga su celular o su correo y un nombre compatible.
+ * Solo si hay exactamente una; si no, queda sin enlazar (el equipo puede hacerlo a mano).
+ */
+export async function buscarAsistentePorContactoYNombre(
+  supabase: DbClient,
+  nombre: string,
+  telefono: string | null,
+  correo: string | null
+): Promise<string | null> {
+  const candidatas = new Map<string, string>()
+  if (telefono && telefono.length >= 7) {
+    const { data } = await supabase.from("asistentes").select("id, nombre, telefono").ilike("telefono", `%${telefono.slice(-4)}%`)
+    for (const a of data ?? []) {
+      let mismo = false
+      try {
+        mismo = normalizarTelefono(a.telefono) === telefono
+      } catch {}
+      if (mismo) candidatas.set(a.id, a.nombre)
+    }
+  }
+  if (correo) {
+    const { data } = await supabase.from("asistentes").select("id, nombre, correo").ilike("correo", correo)
+    for (const a of data ?? []) if (String(a.correo ?? "").trim().toLowerCase() === correo) candidatas.set(a.id, a.nombre)
+  }
+  const coinciden = [...candidatas].filter(([, nombreFicha]) => nombresCompatibles(nombre, nombreFicha))
+  return coinciden.length === 1 ? coinciden[0][0] : null
+}
+
 /** El nombre para comparar repetidos: sin tildes, sin mayusculas y con un solo espacio entre palabras. */
 function nombreComparable(nombre: string | null | undefined): string {
   return String(nombre ?? "")
@@ -441,11 +482,12 @@ export async function inscribirEnTaller(supabase: DbClient, actor: ActorErp, dat
   const kitPedido = porAsignar ? true : normalizarKit(datos.kit)
   const telefono = porAsignar ? null : normalizarTelefono(datos.telefono)
   const correo = porAsignar ? null : normalizarCorreo(datos.correo)
-  // Por el enlace de redes sociales no se pide documento (pedido de la hermana de Sebastian, 23 nov 2026): ahi los
-  // repetidos se reconocen por el nombre y el celular (abajo).
+  // Por los enlaces de la Cena (redes, desde el 23 nov 2026; fundacion, desde el 29 nov: Valeria pidio el correo en
+  // vez de la cedula) no se pide documento: los repetidos se reconocen por el nombre y el celular (abajo). Una
+  // invitacion sin canal (las de otros talleres) lo sigue pidiendo.
   const canal = normalizarCanal(datos.canal)
   if (desdeInvitacion && !porAsignar) {
-    if (canal !== "redes") exigir(documento, "La cédula es obligatoria.")
+    if (!canal) exigir(documento, "La cédula es obligatoria.")
     exigir(telefono, "El celular es obligatorio.")
   }
 
@@ -512,11 +554,12 @@ export async function inscribirEnTaller(supabase: DbClient, actor: ActorErp, dat
     if ((count ?? 0) >= taller.cupo) throw new OperacionError("Se llenaron los cupos de este taller.")
   }
 
-  // Desde la invitacion, sin documento no se enlaza a una ficha por el celular: en un grupo todos llevan el del adulto
-  // y un niño quedaria en la ficha de su mamá. (El equipo puede enlazarla a mano.)
-  const asistenteId =
-    porAsignar || (desdeInvitacion && !documento)
-      ? null
+  // Desde la invitacion y sin documento, se enlaza a una ficha solo si coinciden el celular o el correo Y el nombre:
+  // en un grupo todos llevan el celular y el correo del adulto, y un niño no debe quedar en la ficha de su mamá.
+  const asistenteId = porAsignar
+    ? null
+    : desdeInvitacion && !documento
+      ? await buscarAsistentePorContactoYNombre(supabase, nombre, telefono, correo)
       : datos.asistenteId || (await buscarAsistenteParaEnlazar(supabase, documento, telefono))
   const ahora = new Date().toISOString()
   const notas = textoOpcional(datos.notas, 1000, "La nota")
