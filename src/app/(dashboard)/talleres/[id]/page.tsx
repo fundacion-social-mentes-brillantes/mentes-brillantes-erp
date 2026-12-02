@@ -196,6 +196,7 @@ export default async function TallerPage({
         <InscritosTaller
           tallerId={taller.id}
           tallerNombre={taller.nombre}
+          tallerFecha={taller.fecha_inicio}
           sitioTalleres={urlSitioTalleres()}
           precio={precio}
           preciosNinos={preciosNinos}

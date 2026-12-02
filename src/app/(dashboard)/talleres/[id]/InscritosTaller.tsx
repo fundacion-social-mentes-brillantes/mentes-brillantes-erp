@@ -24,6 +24,7 @@ import {
 import { anularMovimientoTallerAction, cancelarInscripcionAction, marcarAsistenciaAction } from '../actions'
 import { ChipEstadoPago, ChipKit, type PreciosNinos } from '../piezas'
 import { FormularioEditarInscripcion, FormularioInscripcion, FormularioPago } from './formularios'
+import { ListaInscritosImagen } from './ListaInscritosImagen'
 
 export type PagoFila = { id: string; monto: number; metodo_pago: string; fecha: string; estado?: string | null; notas?: string | null }
 
@@ -80,6 +81,7 @@ function coincide(fila: FilaInscrito, busqueda: string) {
 export function InscritosTaller({
   tallerId,
   tallerNombre,
+  tallerFecha,
   sitioTalleres,
   precio,
   preciosNinos = null,
@@ -91,6 +93,8 @@ export function InscritosTaller({
 }: {
   tallerId: string
   tallerNombre: string
+  /** La fecha del taller, para la lista en imagen. */
+  tallerFecha?: string | null
   /** La direccion de la pagina de invitaciones, para armar el enlace de cada boleta. */
   sitioTalleres: string
   precio: number
@@ -183,6 +187,7 @@ export function InscritosTaller({
             <UserPlus className="h-4 w-4" />
             Inscribir persona
           </Button>
+          <ListaInscritosImagen tallerNombre={tallerNombre} tallerFecha={tallerFecha ?? null} filas={filas} />
         </div>
       )}
 
